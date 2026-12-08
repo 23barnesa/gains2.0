@@ -158,7 +158,78 @@ function nutritionMessage() {
   if (cal<=150 && pro<=10) return "Nutrition looks good today. No need to force extra food.";
   return `You're about ${Math.max(0,cal)} calories and ${Math.max(0,pro)} g protein short today.`;
 }
+function dailyTrainingChoice() {
+  const plans = TRAINING_PROGRAMS[D.trainingPlan.splitId].days;
+  const load = {}, lastDay = {};
+  let latest = null;
+  for (const workout of D.workouts) {
+    const when = workoutDate(workout);
+    const age = (Date.now() - when) / 86400000;
+    if (!(age >= 0) || !workout.exercises?.some(e => e.sets?.length)) continue;
+    if (!latest || when > latest) latest = when;
+    lastDay[workout.day] = Math.min(lastDay[workout.day] ?? Infinity, age);
+    if (age > 14) continue;
+    for (const e of workout.exercises) {
+      const muscles = (EXERCISES[e.name] || EXERCISES[e.baseName])?.muscles || {};
+      for (const [muscle, share] of Object.entries(muscles)) {
+        load[muscle] = (load[muscle] || 0) + (e.sets?.length || 0) * share * Math.exp(-age / 3);
+      }
+    }
+  }
+  const scores = Object.entries(plans).map(([name, slots]) => {
+    let overlap = 0, total = 0;
+    slots.forEach(([base, sets], i) => {
+      const actual = D.programOverrides[name]?.[i]?.name || D.trainingWeek?.overrides?.[name]?.[i]?.name;
+      for (const [muscle, share] of Object.entries((EXERCISES[actual] || EXERCISES[base])?.muscles || {})) {
+        overlap += sets * share * (load[muscle] || 0);
+        total += sets * share;
+      }
+    });
+    return {name, score: overlap / Math.max(1,total) + 3 * Math.exp(-(lastDay[name] ?? Infinity) / 4)};
+  });
+  scores.sort((a,b) => a.score - b.score);
+  return {name:scores[0].name, latest};
+}
+function renderTrainingChoice() {
+  const {name, latest} = dailyTrainingChoice();
+  const draft = D.workoutDraft;
+  const resume = draft?.hasData || Object.keys(draft?.swaps || {}).length > 0;
+  const todayDone = latest && dateKey(latest) === dateKey();
+  const target = resume ? draft.day : name;
+  let card = document.getElementById('dailyTraining');
+  if (!card) {
+    card = document.createElement('div'); card.id = 'dailyTraining'; card.className = 'card';
+    document.querySelector('#today h1').after(card);
+  }
+  const heading = resume ? 'Resume ' + target : todayDone ? 'Workout logged today' : 'Today: ' + target;
+  const reason = resume ? 'Your current session is saved here.' : latest ? 'Last trained ' + latest.toLocaleDateString(undefined,{month:'short',day:'numeric'}) + '. ' + target + ' has the lowest recent training overlap in your split.' : 'Start with the first session in your split. Your logged sets will guide the next one.';
+  card.innerHTML = '<h2>'+escapeHTML(heading)+'</h2><p>'+escapeHTML(reason)+'</p><button class="primary wide">'+escapeHTML(resume?'Resume workout':todayDone?'Preview next workout':'Open '+target)+'</button>';
+  card.querySelector('button').onclick = () => {selectDay(target);go('workout');};
+}
+function rankedSwaps(exercise) {
+  const options = EXERCISES[exercise.base]?.swaps || [];
+  const blocked = new Set(D.swaps.filter(s => ["Discomfort","Don't like it"].includes(s.reason)).map(s => s.from));
+  const taken = new Set(D.swaps.filter(s => s.reason === 'Equipment taken' && dateKey(s.date) === dateKey()).map(s => s.from));
+  const occupied = new Set(currentProgram().map(e => e.name));
+  return options.filter(name => !blocked.has(name) && !taken.has(name) && !occupied.has(name) && !/squat|deadlift|preacher/i.test(name)).map(name => {
+    const used = lastExercise(name);
+    const picked = D.swaps.filter(s => s.to === name).length;
+    const score = (used ? 4 : 0) + Math.min(3,picked) + (/machine|press|seated/i.test(name) ? 0.5 : 0);
+    return {name, score, reason:used?'Previously logged on this machine':picked?'Previously selected as a swap':'Matches this exercise slot'};
+  }).sort((a,b) => b.score-a.score);
+}
+function applyWeekSwap() {
+  const {index,choice,reason} = pendingSwap;
+  const week = ensureTrainingWeek();
+  week.overrides ||= {}; week.overrides[day] ||= {};
+  week.overrides[day][index] = {name:choice,reason,userSelected:true};
+  D.workoutDraft.weeklyOverrides ||= {};
+  D.workoutDraft.weeklyOverrides[index] = {name:choice,reason,userSelected:true};
+  applySwap(false);
+}
+
 function renderToday() {
+  renderTrainingChoice();
   const t=totals();
   document.getElementById("todayDate").textContent=new Date().toLocaleDateString(undefined,{weekday:"long",month:"short",day:"numeric"});
   ["cals","pro"].forEach((id,i)=>document.getElementById(id).textContent=i?t.p:t.c);
@@ -221,7 +292,7 @@ function currentProgram() {
   return (plan[day]||Object.values(plan)[0]).map((e,i)=>{
     const override=D.programOverrides[day]?.[i];
     const weekly=D.workoutDraft?.day===day?D.workoutDraft.weeklyOverrides?.[i]:D.trainingWeek?.overrides?.[day]?.[i];
-    return {base:e[0],name:override?.name||weekly?.name||e[0],sets:e[1],range:e[2],temporary:D.workoutDraft?.swaps?.[i]||null,weeklyReason:override?null:weekly?.reason};
+    return {base:e[0],name:(weekly?.userSelected ? weekly.name : override?.name||weekly?.name)||e[0],sets:e[1],range:e[2],temporary:D.workoutDraft?.swaps?.[i]||null,weeklyReason:override?null:weekly?.reason};
   }).map(e=>({...e,name:e.temporary?.name||e.name}));
 }
 function trainingDays(){return Object.keys(TRAINING_PROGRAMS[D.trainingPlan.splitId]?.days||PROGRAM);}
@@ -262,7 +333,7 @@ function ensureDraft(){
 }
 function draftKey(ex,set){return `${ex}:${set}`;}
 function lastExercise(name,base) {
-  for(const workout of D.workouts){const hit=(workout.exercises||[]).find(e=>e.name===name||e.name===base);if(hit)return {workout,exercise:hit};}
+  for(const workout of D.workouts){const hit=(workout.exercises||[]).find(e=>e.name===name && e.sets?.length);if(hit)return {workout,exercise:hit};}
   return null;
 }
 function progressionText(e,last){
@@ -335,12 +406,12 @@ function finishActiveRest(skipped){
 }
 
 function showSwap(index){
-  const e=currentProgram()[index],options=EXERCISES[e.base]?.swaps||EXERCISES[e.name]?.swaps||[];
-  pendingSwap={index,reason:"Don't feel like it",choice:null};
-  openModal(`<div class="sheet-handle"></div><h2>Swap ${escapeHTML(e.name)}</h2><p class="muted">Why are you swapping?</p><div class="reason-grid">${["Don't feel like it","Equipment taken","Discomfort","Don't like it","Something else"].map((r,i)=>`<button class="${i===0?"on":""}" onclick="chooseSwapReason(this)">${r}</button>`).join("")}</div><p class="muted">Choose a replacement</p><div class="swap-options">${options.map((o,i)=>`<button onclick="chooseSwap(this,${i})"><strong>${o}</strong><span>Same training purpose</span></button>`).join("")}</div><div class="button-stack"><button id="useSwap" class="primary wide" disabled onclick="applySwap(false)">Use today</button><button id="permanentSwap" class="wide" disabled onclick="applySwap(true)">Make permanent</button><button class="ghost wide" onclick="closeModal()">Cancel</button></div>`);
+  const e=currentProgram()[index],options=rankedSwaps(e);
+  pendingSwap={index,reason:"Don't feel like it",choice:null,options};
+  openModal(`<div class="sheet-handle"></div><h2>Swap ${escapeHTML(e.name)}</h2><p class="muted">Why are you swapping?</p><div class="reason-grid">${["Don't feel like it","Equipment taken","Discomfort","Don't like it","Something else"].map((r,i)=>`<button class="${i===0?"on":""}" onclick="chooseSwapReason(this)">${r}</button>`).join("")}</div><p class="muted">Choose a replacement</p><div class="swap-options">${options.map((o,i)=>`<button onclick="chooseSwap(this,${i})"><strong>${escapeHTML(o.name)}</strong><span>${escapeHTML(o.reason)}</span></button>`).join("")}</div><div class="button-stack"><button id="useSwap" class="primary wide" disabled onclick="applySwap(false)">Use today</button><button id="weekSwap" disabled onclick="applyWeekSwap()">Use this week</button><button id="permanentSwap" class="wide" disabled onclick="applySwap(true)">Make permanent</button><button class="ghost wide" onclick="closeModal()">Cancel</button></div>`);
 }
 function chooseSwapReason(btn){pendingSwap.reason=btn.textContent.trim();btn.parentElement.querySelectorAll("button").forEach(b=>b.classList.remove("on"));btn.classList.add("on");}
-function chooseSwap(btn,choiceIndex){const e=currentProgram()[pendingSwap.index],options=EXERCISES[e.base]?.swaps||EXERCISES[e.name]?.swaps||[];pendingSwap.choice=options[choiceIndex];btn.parentElement.querySelectorAll("button").forEach(b=>b.classList.remove("on"));btn.classList.add("on");document.getElementById("useSwap").disabled=false;document.getElementById("permanentSwap").disabled=false;}
+function chooseSwap(btn,choiceIndex){const e=currentProgram()[pendingSwap.index],options=EXERCISES[e.base]?.swaps||EXERCISES[e.name]?.swaps||[];pendingSwap.choice=pendingSwap.options[choiceIndex].name;document.getElementById("weekSwap").disabled=false;btn.parentElement.querySelectorAll("button").forEach(b=>b.classList.remove("on"));btn.classList.add("on");document.getElementById("useSwap").disabled=false;document.getElementById("permanentSwap").disabled=false;}
 function applySwap(permanent){
   const {index,choice,reason}=pendingSwap,from=currentProgram()[index].name;
   D.swaps.unshift({id:uid(),date:isoNow(),day,index,from,to:choice,reason,permanent});
@@ -602,7 +673,7 @@ function renderAll(){renderDays();renderWorkout();renderFood();renderToday();ren
 renderAll();go("today");
 setInterval(checkScheduledNotifications,60000);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")checkScheduledNotifications();});
-window.addEventListener("focus",checkScheduledNotifications);
+window.addEventListener("focus",()=>{checkScheduledNotifications();renderTrainingChoice();});
 
 if("serviceWorker"in navigator){
   window.addEventListener("load",async()=>{
