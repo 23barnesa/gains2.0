@@ -615,3 +615,60 @@ if("serviceWorker"in navigator){
 }
 function showUpdate(worker){waitingWorker=worker;document.getElementById("updateButton").classList.remove("hidden");toast("A GainLog update is ready");}
 function applyUpdate(){waitingWorker?.postMessage({type:"SKIP_WAITING"});}
+
+
+// Attach set corrections to the workout displayed for each calendar day.
+const renderOriginalCalendarDetail = renderCalendarDetail;
+renderCalendarDetail = function () {
+  renderOriginalCalendarDetail();
+  const workouts = recordsOnDate(selectedCalendarDate).workouts;
+  document.querySelectorAll('#calendarDetail .calendar-workout').forEach((row, index) => {
+    const button = document.createElement('button');
+    button.className = 'ghost';
+    button.textContent = 'Edit sets';
+    button.onclick = () => editWorkoutSets(workouts[index]);
+    row.append(button);
+  });
+};
+function editWorkoutSets(workout) {
+  openModal('<h2>Edit workout sets</h2><form id="historySetForm"></form>');
+  const form = document.getElementById('historySetForm');
+  const changes = [];
+  for (const exercise of workout.exercises || []) {
+    const title = document.createElement('h3');
+    title.textContent = exercise.name;
+    form.append(title);
+    (exercise.sets || []).forEach((set, index) => {
+      const group = document.createElement('fieldset');
+      const legend = document.createElement('legend');
+      legend.textContent = 'Set ' + (index + 1);
+      group.append(legend);
+      for (const [key, caption] of [['weight','Weight (lb)'],['reps','Reps'],['rir','Reps in reserve']]) {
+        const label = document.createElement('label');
+        label.textContent = caption;
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.min = key === 'reps' ? '1' : '0';
+        input.step = key === 'weight' ? 'any' : '1';
+        input.defaultValue = set[key] ?? '';
+        input.required = key === 'reps' && input.defaultValue !== '';
+        label.append(input);
+        group.append(label);
+        changes.push({set, key, input});
+      }
+      form.append(group);
+    });
+  }
+  form.insertAdjacentHTML('beforeend','<button type="submit" class="primary wide">Save changes</button><button type="button" class="ghost wide" onclick="closeModal()">Cancel</button>');
+  form.onsubmit = event => {
+    event.preventDefault();
+    for (const {set,key,input} of changes) {
+      if (input.value !== input.defaultValue) set[key] = input.value === '' ? null : input.valueAsNumber;
+    }
+    save();
+    closeModal();
+    renderAll();
+    toast('Workout updated');
+  };
+}
+renderCalendarDetail();
