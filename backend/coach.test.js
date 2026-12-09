@@ -13,9 +13,8 @@ test("sanitizes and limits device context", () => {
     gymProfile: { id: "oakland-rec", name: "Oakland University Recreation Center", verifiedEquipment: ["Cable crossover stations"], userConfirmedEquipment: ["Hack squat"] },
     ignoredSecret: "never forward this"
   });
-  assert.equal(context.nutrition.calories, 2800);
-  assert.equal(context.nutrition.protein, 0);
-  assert.equal(context.recentFoods.length, 12);
+  assert.equal("nutrition" in context,false);
+  assert.equal("recentFoods" in context,false);
   assert.deepEqual(context.workouts[0].exercises[0].sets[0], { weight: 90, reps: 10, rir: 2, actualRestSeconds: null });
   assert.deepEqual(context.schedule, { weeklySchedule: "Mon: class 9-11", homeworkNeeds: "Lab Friday", workoutRequests: "Prioritize shoulders", workoutsPerWeek: 6, workoutDurationMinutes: 30, timezone: "America/Detroit" });
   assert.deepEqual(context.trainingPlan, { mode: "coach", splitId: "ppl", splitName: "Push / Pull / Legs", reason: "Original plan" });

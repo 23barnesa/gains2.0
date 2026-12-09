@@ -50,8 +50,7 @@ Priorities:
 - Respect scoliosis and preferences: no barbell back squats, RDLs, split squats as a primary replacement, or unnecessary spinal loading. Prefer stable machines and Hammer Strength movements.
 - Rest targets begin around 60 seconds for small isolations, 75 seconds for moderate isolations, and 90 seconds for demanding compounds. Change rest by about 15 seconds only when repeated performance, load, RIR, and actual rest support it.
 - Do not reward short rest or penalize longer rest. Do not add volume just because muscle coverage is below 100.
-- Nutrition targets are 2750 calories and 155 g protein. Do not encourage more food when targets are already met.
-- Bodyweight advice must use multi-week trends; never automatically change the calorie target.
+- Focus on training and recovery. Omit nutrition advice. Use multi-week trends for bodyweight.
 - When a weekly schedule is provided, protect fixed class/work commitments and meaningful homework blocks first. Suggest specific realistic workout windows, preserve recovery, and avoid crowding every free hour. Ask for missing timing details instead of inventing them.
 - Do not assume Push/Pull/Legs is always optimal. Choose training structure from the user's realistic weekly frequency, session length, spacing between available days, recovery, completion history, muscle coverage, and explicit workout requests. Prefer productive per-muscle frequency and recoverable sessions over a fashionable split name.
 - Split routines and full-body routines produce similar hypertrophy when weekly volume is equated. Never claim a split name is inherently more anabolic. Use frequency as a way to distribute recoverable weekly volume and maintain set quality, not as an independent score to maximize.
@@ -126,20 +125,7 @@ function cleanSet(set = {}) {
 }
 
 export function sanitizeContext(context = {}) {
-  const nutrition = context.nutrition || {};
   return {
-    nutrition: {
-      calories: cleanNumber(nutrition.calories, 0, 20_000),
-      protein: cleanNumber(nutrition.protein, 0, 1_000),
-      calorieTarget: cleanNumber(nutrition.calorieTarget, 0, 20_000),
-      proteinTarget: cleanNumber(nutrition.proteinTarget, 0, 1_000)
-    },
-    recentFoods: (Array.isArray(context.recentFoods) ? context.recentFoods : []).slice(0, 12).map(food => ({
-      name: cleanText(food.name, 120),
-      calories: cleanNumber(food.calories, 0, 10_000),
-      protein: cleanNumber(food.protein, 0, 500),
-      date: cleanText(food.date, 24)
-    })),
     weights: (Array.isArray(context.weights) ? context.weights : []).slice(0, 16).map(weight => ({
       value: cleanNumber(weight.value, 50, 600),
       date: cleanText(weight.date, 24)
@@ -328,6 +314,33 @@ export async function createWorkoutFeedback(details = {}, fetchImpl = fetch) {
   return { feedback, weekAdjustment };
 }
 
+const stringField = {type:"string"};
+const integerField = {type:"integer"};
+const listOf = items => ({type:"array",items});
+const record = properties => ({type:"object",properties,required:Object.keys(properties),additionalProperties:false});
+const addedExercise = record({machine:integerField,sets:integerField});
+const operations = {
+  classify_machine:{
+    schema:record({question:stringField,primary:stringField,secondary:listOf(stringField),pattern:stringField,min:integerField,max:integerField,sets:integerField,rest:integerField}),
+    instructions:"Classify the named exercise for hypertrophy. If its movement, equipment or target is ambiguous, ask one specific clarification question and leave other fields blank, zero or empty. Never guess a brand-specific machine function. Otherwise use an empty question, primary muscle, secondary muscles, movement pattern, min/max working reps, working sets and rest seconds. Prefer the supplied muscle and pattern vocabulary when accurate."
+  },
+  adjust_workout:{
+    schema:record({question:stringField,reason:stringField,split:stringField,changes:listOf(record({row:integerField,sets:integerField})),add:listOf(addedExercise),later:listOf(addedExercise)}),
+    instructions:"Adapt the current session to the user's time, soreness, request and existing work. Keep their requested session focus. Distinguish joint pain from ordinary soreness. Never recommend loading a painful joint. If the request needs clarification, ask one question and leave changes empty. changes sets are TOTAL target counts by row, never below protected count. Append new exercises using numeric catalog indexes for machine. Use later to create a separate follow-up workout for deferred or requested work. Change split only if requested or justified for future sessions: ppl, upper_lower, hybrid, full_body or empty string. Keep edits minimal, include rest in time estimates and avoid extra volume for its own sake. Prefer familiar well-tolerated movements. Respond concisely."
+  }
+};
+export async function trainingOperation(type, payload, fetchImpl=fetch){
+  const operation=operations[type];
+  const response=await fetchImpl("https://api.openai.com/v1/responses",{
+    method:"POST",headers:{"Authorization":`Bearer ${openAiApiKey()}`,"Content-Type":"application/json"},
+    body:JSON.stringify({model:process.env.OPENAI_MODEL||"gpt-5.6-luna",reasoning:{effort:"low"},store:false,
+      instructions:operation.instructions,input:JSON.stringify(payload),max_output_tokens:1200,
+      text:{format:{type:"json_schema",name:type,strict:true,schema:operation.schema}}})
+  });
+  if(!response.ok)throw Error("AI request failed");
+  return JSON.parse(outputText(await response.json()));
+}
+
 export default async function handler(req, res) {
   setCors(req, res);
   if (req.method === "OPTIONS") return res.status(204).end();
@@ -339,6 +352,13 @@ export default async function handler(req, res) {
   if (contentLength > MAX_BODY_BYTES || parsedBodyLength > MAX_BODY_BYTES) return res.status(413).json({ error: "Request too large" });
   if (!openAiApiKey()) return res.status(503).json({ error: "AI coaching is not configured" });
 
+  if(Object.hasOwn(operations,req.body?.type)){
+    const {type,...input}=req.body;
+    if(type==="classify_machine" && !cleanText(input.name,100))return res.status(400).json({error:"Machine name required"});
+    if(type==="adjust_workout" && (!cleanText(input.request,600)||!Array.isArray(input.rows)||!Array.isArray(input.catalog)))return res.status(400).json({error:"Workout details required"});
+    try{return res.status(200).json(await trainingOperation(type,input));}
+    catch{return res.status(502).json({error:"Training AI unavailable"});}
+  }
   if (req.body?.type === "food_estimate") {
     const food = cleanText(req.body?.food, 500);
     if (!food) return res.status(400).json({ error: "Food description is required" });
