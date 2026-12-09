@@ -9,29 +9,24 @@
   <meta name="apple-mobile-web-app-title" content="GainLog">
   <title>GainLog</title>
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./styles.css?v=2.6.2">
+  <link rel="stylesheet" href="./styles.css?v=3.0.0">
 </head>
 <body>
   <header><b>GAINLOG</b><button class="ghost small" onclick="go('settings')" aria-label="Settings">Settings</button></header>
   <main>
     <section id="today">
       <div class="page-title"><div><span class="eyebrow" id="todayDate"></span><h1>Today</h1></div></div>
-      <div class="card nutrition-card">
-        <div class="card-head"><h2>Nutrition</h2><span class="pill">Goal</span></div>
-        <div class="metric"><span><strong id="cals">0</strong> / 2750 cal</span><span id="calLeft" class="muted"></span></div><progress id="cp" max="2750"></progress>
-        <div class="metric"><span><strong id="pro">0</strong> / 155 g protein</span><span id="proLeft" class="muted"></span></div><progress id="pp" max="155"></progress>
-      </div>
-      <div class="card coach-preview" onclick="go('coachScreen')"><div class="card-head"><h2>Coach</h2><span class="chevron">›</span></div><p id="coachSummary">Log food or training and I’ll keep the day on track.</p></div>
+      <div class="card coach-preview" onclick="go('coachScreen')"><div class="card-head"><h2>Coach</h2><span class="chevron">›</span></div><p id="coachSummary">Adapt your workout to the time you have.</p></div>
       <div class="card"><h2>Bodyweight</h2><div class="inline-form"><input id="wt" inputmode="decimal" placeholder="152.0 lb" aria-label="Bodyweight"><button onclick="addWeight()">Save</button></div></div>
     </section>
-    <section id="food">
-      <div class="page-title"><h1>Food</h1></div>
-      <div class="card"><textarea id="foodtxt" placeholder="500 cal muffin with a Coke" aria-label="Food description"></textarea><button id="addFoodButton" class="primary wide" onclick="addFood()">Estimate & add</button><small>Secure AI estimates normal portions and combined foods. Tap an entry to correct it.</small></div>
-      <div id="foods"></div>
+    <section id="library"><div class="page-title"><h1>Exercise library</h1></div>
+      <button class="primary wide" onclick="openMachine()">Add a machine or exercise</button>
+      <label>Find an exercise<input id="librarySearch" type="search" oninput="renderLibrary()"></label><div id="machineList"></div>
     </section>
     <section id="workout">
       <div class="page-title"><div><span class="eyebrow" id="activeSplitLabel">Hypertrophy</span><h1>Workout</h1></div><button id="discardWorkout" class="ghost small hidden" onclick="discardDraft()">Discard</button></div>
       <div id="days" class="days"></div><div id="weekProgress" class="week-progress"></div><div id="workoutHint" class="workout-hint"></div><div id="ex"></div>
+      <div class="button-row"><button onclick="showSwap(null)">Add exercise</button><button onclick="openAdjustment()">Adjust with Coach</button></div>
       <button class="primary wide finish-button" onclick="finishWorkout()">Finish workout</button>
     </section>
     <section id="progress">
@@ -46,7 +41,7 @@
         <div class="calendar-nav"><button class="ghost small" onclick="changeCalendarMonth(-1)" aria-label="Previous month">‹</button><h2 id="calendarTitle"></h2><button class="ghost small" onclick="changeCalendarMonth(1)" aria-label="Next month">›</button></div>
         <div class="calendar-weekdays"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
         <div id="calendarGrid" class="calendar-grid"></div>
-        <small>Tap a day to see food, workouts, sets, and weight.</small>
+        <small>Tap a day to see workouts, sets, and weight.</small>
       </div>
       <div id="calendarDetail" class="card calendar-detail"></div>
     </section>
@@ -54,8 +49,8 @@
       <div class="page-title"><div><span class="eyebrow">Adaptive guidance</span><h1>Coach</h1></div><span id="coachConnectionStatus" class="pill">Secure AI ready</span></div>
       <div class="coach-note">Secure AI uses a limited view of your recent GainLog history and saved weekly schedule. If the backend is unavailable, replies are clearly labeled Local.</div>
       <div id="coachMessages" class="chat"></div>
-      <div class="quick-prompts"><button onclick="optimizeTrainingSplit()">Optimize split</button><button onclick="askCoach('Plan my workout and homework times this week using my saved schedule.')">Plan my week</button><button onclick="askCoach('What should I focus on next workout?')">Next workout</button><button onclick="askCoach('How is my muscle coverage?')">Muscle coverage</button><button onclick="askCoach('What should I eat tonight?')">Food tonight</button></div>
-      <div class="chat-input"><input id="coachInput" placeholder="Ask about training or food…" aria-label="Ask Coach"><button onclick="sendCoachMessage()">Send</button></div>
+      <div class="quick-prompts"><button onclick="optimizeTrainingSplit()">Optimize split</button><button onclick="askCoach('Plan my workout and homework times this week using my saved schedule.')">Plan my week</button><button onclick="askCoach('What should I focus on next workout?')">Next workout</button><button onclick="askCoach('How is my muscle coverage?')">Muscle coverage</button><button onclick="openAdjustment()">Adjust workout</button></div>
+      <div class="chat-input"><input id="coachInput" placeholder="Ask about your training…" aria-label="Ask Coach"><button onclick="sendCoachMessage()">Send</button></div>
     </section>
     <section id="settings">
       <div class="page-title"><h1>Settings</h1></div>
@@ -95,22 +90,22 @@
         <div class="reminder-list">
           <label class="reminder-row"><span><strong>Rest timer finished</strong><small>Alert when your next set is ready</small></span><input id="notifyRest" type="checkbox" onchange="updateNotificationSetting('restComplete',this.checked)"></label>
           <label class="reminder-row"><span><strong>Workout days</strong><small>Friday, Saturday, and Sunday</small></span><span class="reminder-control"><input id="notifyWorkout" type="checkbox" onchange="updateNotificationSetting('workout',this.checked)"><input id="workoutTime" type="time" onchange="updateNotificationSetting('workoutTime',this.value)"></span></label>
-          <label class="reminder-row"><span><strong>Food and protein</strong><small>Only alerts when a meaningful amount remains</small></span><span class="reminder-control"><input id="notifyNutrition" type="checkbox" onchange="updateNotificationSetting('nutrition',this.checked)"><input id="nutritionTime" type="time" onchange="updateNotificationSetting('nutritionTime',this.value)"></span></label>
           <label class="reminder-row"><span><strong>Bodyweight</strong><small>Monday, Wednesday, and Friday</small></span><span class="reminder-control"><input id="notifyWeight" type="checkbox" onchange="updateNotificationSetting('bodyweight',this.checked)"><input id="weightTime" type="time" onchange="updateNotificationSetting('bodyweightTime',this.value)"></span></label>
         </div>
         <small>Scheduled reminders run while GainLog is active or resumes. Fully closed-app delivery will require the future secure push backend.</small>
       </div>
       <div class="card"><h2>Data</h2><p class="muted">Your data stays on this device unless you export it.</p><div class="button-row"><button onclick="backup()">Backup JSON</button><button onclick="document.getElementById('restoreFile').click()">Restore JSON</button></div><input id="restoreFile" class="hidden" type="file" accept="application/json" onchange="restoreBackup(event)"></div>
       <div class="card"><h2>Training guardrails</h2><p>Compounds: usually 1–2 RIR. Isolations: usually 0–2 RIR. Stop or swap any movement causing joint pain.</p></div>
-      <div class="card"><h2>App</h2><p class="muted">GainLog 2.6.3 · evidence-based adaptive programming</p><button id="updateButton" class="hidden" onclick="applyUpdate()">Install update</button></div>
+      <div class="card"><h2>App</h2><p class="muted">GainLog 3.0.0 · evidence-based adaptive programming</p><button id="updateButton" class="hidden" onclick="applyUpdate()">Install update</button></div>
     </section>
   </main>
   <div id="restTimer" class="rest-timer hidden"><div><span>REST</span><strong id="restClock">1:00</strong><small id="restExercise"></small></div><div class="timer-actions"><button onclick="addRest(15)">+15</button><button onclick="addRest(30)">+30</button><button onclick="skipRest()">Skip</button></div></div>
   <div id="modal" class="modal hidden" role="dialog" aria-modal="true" onclick="modalBackdrop(event)"><div id="modalSheet" class="sheet"></div></div>
   <div id="toast" class="toast hidden" role="status"></div>
   <nav>
-    <button data-screen="today" onclick="go('today')"><b>⌂</b><span>Today</span></button><button data-screen="food" onclick="go('food')"><b>＋</b><span>Food</span></button><button data-screen="workout" onclick="go('workout')"><b>▣</b><span>Workout</span></button><button data-screen="progress" onclick="go('progress')"><b>↗</b><span>Progress</span></button><button data-screen="coachScreen" onclick="go('coachScreen')"><b>✦</b><span>Coach</span></button>
+    <button data-screen="today" onclick="go('today')"><b>⌂</b><span>Today</span></button><button data-screen="library" onclick="go('library')"><b>▤</b><span>Library</span></button><button data-screen="workout" onclick="go('workout')"><b>▣</b><span>Workout</span></button><button data-screen="progress" onclick="go('progress')"><b>↗</b><span>Progress</span></button><button data-screen="coachScreen" onclick="go('coachScreen')"><b>✦</b><span>Coach</span></button>
   </nav>
-  <script src="./app.js?v=2.6.3"></script>
+  <script src="./app.js?v=3.0.0"></script>
+  <script src="./library.js?v=3.0.0"></script>
 </body>
 </html>

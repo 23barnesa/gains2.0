@@ -1,5 +1,5 @@
-const CACHE = "gainlog-v2.6.3";
-const SHELL = ["./","./index.html","./styles.css?v=2.6.3","./app.js?v=2.6.3","./manifest.webmanifest"];
+const CACHE = "gainlog-v3.0.0";
+const SHELL = ["./","./index.html","./styles.css?v=3.0.0","./app.js?v=3.0.0","./library.js?v=3.0.0","./manifest.webmanifest"];
 
 self.addEventListener("install", event => {
   event.waitUntil(
@@ -11,7 +11,7 @@ self.addEventListener("install", event => {
 self.addEventListener("activate", event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(key => key !== CACHE).map(key => caches.delete(key))))
+      .then(keys => Promise.all(keys.filter(key => key.startsWith("gainlog-") && key !== CACHE).map(key => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });
@@ -25,28 +25,12 @@ self.addEventListener("fetch", event => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
-  if (event.request.mode === "navigate") {
-    event.respondWith(
-      fetch(event.request)
-        .then(response => {
-          const copy = response.clone();
-          caches.open(CACHE).then(cache => cache.put("./index.html", copy));
-          return response;
-        })
-        .catch(() => caches.match("./index.html"))
-    );
-    return;
-  }
-
-  event.respondWith(
-    caches.match(event.request).then(cached => {
-      const fresh = fetch(event.request).then(response => {
-        if (response.ok) caches.open(CACHE).then(cache => cache.put(event.request, response.clone()));
-        return response;
-      }).catch(() => cached);
-      return cached || fresh;
-    })
-  );
+  if (!url.pathname.startsWith(new URL(self.registration.scope).pathname)) return;
+  event.respondWith(caches.open(CACHE).then(async cache => {
+    const key = event.request.mode === "navigate" ? "./index.html" : event.request;
+    const cached = await cache.match(key);
+    return cached || fetch(event.request);
+  }));
 });
 
 self.addEventListener("notificationclick", event => {
