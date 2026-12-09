@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createCoachReply, createFoodEstimate, createSplitRecommendation, sanitizeContext } from "./coach.js";
+import { createCoachReply, createFoodEstimate, trainingOperation, createSplitRecommendation, sanitizeContext } from "./coach.js";
 
 test("sanitizes and limits device context", () => {
   const context = sanitizeContext({
@@ -11,9 +11,8 @@ test("sanitizes and limits device context", () => {
     trainingPlan: { mode: "coach", splitId: "ppl", splitName: "Push / Pull / Legs", reason: "Original plan" },
     ignoredSecret: "never forward this"
   });
-  assert.equal(context.nutrition.calories, 2800);
-  assert.equal(context.nutrition.protein, 0);
-  assert.equal(context.recentFoods.length, 12);
+  assert.equal("nutrition" in context,false);
+  assert.equal("recentFoods" in context,false);
   assert.deepEqual(context.workouts[0].exercises[0].sets[0], { weight: 90, reps: 10, rir: 2, actualRestSeconds: null });
   assert.deepEqual(context.schedule, { weeklySchedule: "Mon: class 9-11", homeworkNeeds: "Lab Friday", workoutRequests: "Prioritize shoulders", workoutsPerWeek: 6, workoutDurationMinutes: 30, timezone: "America/Detroit" });
   assert.deepEqual(context.trainingPlan, { mode: "coach", splitId: "ppl", splitName: "Push / Pull / Legs", reason: "Original plan" });
@@ -77,3 +76,17 @@ test("keeps PPL for three consecutive training days", async () => {
   assert.equal(recommendation.splitId, "ppl");
   assert.match(recommendation.reason, /back-to-back/);
 });
+
+for(const type of ["classify_machine","adjust_workout"]){
+  test(type+" requests a strict structured proposal",async()=>{
+    const sample={question:"Which direction do the handles move?"};
+    const reply=await trainingOperation(type,{name:"Station A"},async(url,options)=>{
+      const body=JSON.parse(options.body);
+      assert.equal(body.text.format.strict,true);
+      assert.equal(body.text.format.name,type);
+      assert.equal(body.store,false);
+      return {ok:true,json:async()=>({output_text:JSON.stringify(sample)})};
+    });
+    assert.deepEqual(reply,sample);
+  });
+}
